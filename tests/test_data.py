@@ -79,6 +79,11 @@ class SplitSnapshotTests(unittest.TestCase):
             other['results']['0'][0]['title'] = 'New song'
             self.write(root / 'source', 'two', 'checkpoint.json', other)
             second = module.build(root / 'source', output, 'Test')
+            repeat = module.build(root / 'source', output, 'Test', previous=first)
+            self.assertEqual(repeat, second)
+            published = module.build(root / 'source', output, 'Test', previous=second)
+            self.assertEqual(published, second)
+            self.assertEqual(r['startTime'], '00:00:00')
             self.assertEqual(len(second['changes']['tracks']), 1)
             self.assertEqual(len(second['changes']['recordings']), 1)
             self.assertEqual(second['changes']['updatedRecordings'], [r['id']])

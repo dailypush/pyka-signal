@@ -77,8 +77,8 @@ Track and recording dialogs use `#track=ID` and `#recording=ID` links, support
 Back/Forward and direct entry, and offer Copy link. Track pages list recording
 appearances; open a recording for its detection times.
 
-The importer compares IDs and sample counts with the previous public catalog
-before replacing it. “New since last update” filters tracks newly present in
+For production refreshes the importer fetches the live GitHub Pages catalog and compares IDs and sample counts with that published snapshot
+before replacing the local catalog. Identical results preserve the published date and change list. A transfer must finish with a matching file count and a successful SSH exit before the build runs. “New since last update” filters tracks newly present in
 the catalog and recordings newly added or with additional samples. It does not
 mean new releases or recent performances. The initial import has no comparison;
 `build_data.py --previous PATH` can supply an explicit prior snapshot during a

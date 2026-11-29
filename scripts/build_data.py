@@ -5,6 +5,8 @@ import hashlib
 import json
 import re
 import unicodedata
+import time
+from urllib.request import urlopen
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -43,8 +45,26 @@ def state_document(state):
                 recognition=dict(sampling_complete=sampling.get('complete', False)), playlist=playlist,
                 summary=dict(samples_processed=len(state['results']), matched_samples=sum(bool(v) for v in state['results'].values())))
 
+def published_catalog():
+    url = 'https://dailypush.github.io/pyka-signal/data/playlists.json'
+    with urlopen(f'{url}?baseline={time.time_ns()}', timeout=30) as response:
+        catalog = json.load(response)
+    if catalog.get('schema') != 2 or not catalog.get('generatedAt'):
+        raise ValueError('Unexpected published catalog')
+    return catalog
+
+
+def results(catalog):
+    # Filename start times are display metadata added after schema 2 launched.
+    return (catalog.get('source'), catalog.get('tracks'), [
+        {k: v for k, v in row.items() if k != 'startTime'}
+        for row in catalog.get('recordings', [])])
+
+
 def build(source, output, label, previous=None):
-    previous = previous if previous is not None else (json.loads(output.read_text()) if output.exists() else {})
+    local = json.loads(output.read_text()) if output.exists() else {}
+    if previous is None:
+        previous = published_catalog() if output.resolve() == ROOT / 'public/data/playlists.json' else local
     # Working checkpoints take precedence over potentially stale exports.
     folders = sorted({p.parent for name in ('playlist.json', 'checkpoint.json') for p in source.rglob(name)})
     selected = {}
@@ -65,11 +85,15 @@ def build(source, output, label, previous=None):
         if identity not in selected or doc['summary']['samples_processed'] > selected[identity]['summary']['samples_processed']:
             selected[identity] = doc
     recordings, tracks = [], {}
+    start_times = {}
     for identity, doc in selected.items():
         if not doc['playlist']:
             continue
         rid = digest(identity)
         filename = (doc['source'].get('filename') or identity[0]).replace('\\', '/').split('/')[-1]
+        start = re.search(r'\d{4}-\d{2}-\d{2}\s+(\d{2})h(\d{2})m(\d{2})s', filename)
+        if start:
+            start_times[rid] = ':'.join(start.groups())
         date = re.search(r'\d{4}-\d{2}-\d{2}', filename)
         name = re.sub(r'\.[^.]+$', '', filename)
         name = re.sub(r'^pyka\s*-\s*\d{4}-\d{2}-\d{2}\s+\d{2}h\d{2}m\d{2}s\s*-\s*', '', name, flags=re.I).strip()
@@ -110,6 +134,8 @@ def build(source, output, label, previous=None):
         temporary_detail = detail_path.with_suffix('.tmp')
         temporary_detail.write_text(content + '\n')
         temporary_detail.replace(detail_path)
+        if recording['id'] in start_times:
+            recording['startTime'] = start_times[recording['id']]
         recording['detail'] = 'recordings/' + filename
         recording['tracks'] = [dict(id=t['id'], detections=t['detections']) for t in recording['tracks']]
 
@@ -119,6 +145,11 @@ def build(source, output, label, previous=None):
         r['tracks'] = [[track_indices[t['id']], t['detections']] for t in r['tracks']]
     for t in songs:
         t['recordings'] = [recording_indices[rid] for rid in t['recordings']]
+    if previous and results(payload) == results(previous):
+        payload['generatedAt'] = previous['generatedAt']
+        payload['changes'] = previous['changes']
+    elif local and local.get('changes') == payload['changes'] and results(local) == results(payload):
+        payload['generatedAt'] = local['generatedAt']
     temporary = output.with_suffix('.json.tmp')
     temporary.write_text(json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n')
     temporary.replace(output)
