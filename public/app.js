@@ -121,7 +121,7 @@ function renderHamSpecial() {
 }
 async function init() {
   try {
-    const response = await fetch('./data/playlists.json'); if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const response = await fetch('./data/playlists.json?v=2'); if (!response.ok) throw new Error(`HTTP ${response.status}`);
     data = await response.json();
     for (const t of data.tracks) t.recordings = t.recordings.map(i => data.recordings[i].id);
     for (const r of data.recordings) r.tracks = r.tracks.map(([i, detections]) => ({id: data.tracks[i].id, detections}));
