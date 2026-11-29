@@ -43,7 +43,8 @@ def state_document(state):
                 recognition=dict(sampling_complete=sampling.get('complete', False)), playlist=playlist,
                 summary=dict(samples_processed=len(state['results']), matched_samples=sum(bool(v) for v in state['results'].values())))
 
-def build(source, output, label):
+def build(source, output, label, previous=None):
+    previous = previous if previous is not None else (json.loads(output.read_text()) if output.exists() else {})
     # Working checkpoints take precedence over potentially stale exports.
     folders = sorted({p.parent for name in ('playlist.json', 'checkpoint.json') for p in source.rglob(name)})
     selected = {}
@@ -88,11 +89,36 @@ def build(source, output, label):
         recordings.append(recording)
     recordings.sort(key=lambda r: (r['date'] or '', r['name']), reverse=True)
     songs = sorted(tracks.values(), key=lambda t: (-len(t['recordings']), -t['detections'], t['title']))
-    payload = dict(schema=1, generatedAt=datetime.now(timezone.utc).isoformat(), source=label,
+    payload = dict(schema=2, generatedAt=datetime.now(timezone.utc).isoformat(), source=label,
                    recordings=recordings, tracks=songs,
                    totals=dict(recordings=len(recordings), tracks=len(songs), samples=sum(r['samples'] for r in recordings),
                                matched=sum(r['matched'] for r in recordings)))
+    old_tracks = {t['id']: t for t in previous.get('tracks', [])}
+    old_recordings = {r['id']: r for r in previous.get('recordings', [])}
+    payload['changes'] = dict(previousAt=previous.get('generatedAt'),
+        tracks=[t['id'] for t in songs if t['id'] not in old_tracks] if previous else [],
+        recordings=[r['id'] for r in recordings if r['id'] not in old_recordings] if previous else [],
+        updatedRecordings=[r['id'] for r in recordings if r['id'] in old_recordings
+                           and r['samples'] > old_recordings[r['id']]['samples']])
     output.parent.mkdir(parents=True, exist_ok=True)
+    details = output.parent / 'recordings'
+    details.mkdir(exist_ok=True)
+    for recording in recordings:
+        content = json.dumps(recording, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        filename = recording['id'] + '-' + hashlib.sha256(content.encode()).hexdigest()[:12] + '.json'
+        detail_path = details / filename
+        temporary_detail = detail_path.with_suffix('.tmp')
+        temporary_detail.write_text(content + '\n')
+        temporary_detail.replace(detail_path)
+        recording['detail'] = 'recordings/' + filename
+        recording['tracks'] = [dict(id=t['id'], detections=t['detections']) for t in recording['tracks']]
+
+    track_indices = {t['id']: i for i, t in enumerate(songs)}
+    recording_indices = {r['id']: i for i, r in enumerate(recordings)}
+    for r in recordings:
+        r['tracks'] = [[track_indices[t['id']], t['detections']] for t in r['tracks']]
+    for t in songs:
+        t['recordings'] = [recording_indices[rid] for rid in t['recordings']]
     temporary = output.with_suffix('.json.tmp')
     temporary.write_text(json.dumps(payload, ensure_ascii=False, separators=(',', ':'), allow_nan=False) + '\n')
     temporary.replace(output)
@@ -104,5 +130,6 @@ if __name__ == '__main__':
     parser.add_argument('--input', type=Path, required=True)
     parser.add_argument('--output', type=Path, default=ROOT / 'public/data/playlists.json')
     parser.add_argument('--label', default='Raspberry Pi snapshot')
+    parser.add_argument('--previous', type=Path, help='Explicit prior public snapshot for comparison')
     args = parser.parse_args()
-    build(args.input, args.output, args.label)
+    build(args.input, args.output, args.label, json.loads(args.previous.read_text()) if args.previous else None)

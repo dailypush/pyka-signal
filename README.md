@@ -28,7 +28,7 @@ To import an existing local archive:
 python3 scripts/build_data.py --input ../scan_results --label 'Local archive'
 ```
 
-The UI shows the data source and refresh time. This is a snapshot, not a live feed. After a successful refresh, commit the public JSON to publish an update. A hosted GitHub runner cannot access a private LAN Pi; run the sync locally rather than putting SSH credentials in the website.
+The UI shows the data source and refresh time. This is a snapshot, not a live feed. After a successful refresh, commit all generated files under `public/data/` to publish an update. A hosted GitHub runner cannot access a private LAN Pi; run the sync locally rather than putting SSH credentials in the website.
 
 ## GitHub Pages
 
@@ -60,3 +60,27 @@ python3 -m unittest discover -s tests -v
 ## Community flavor
 
 The Dumpster / “all rats welcome” context comes from [Pyka’s Twitch About page](https://www.twitch.tv/pyka/about), checked October 6, 2026. HAM SATURDAY is a real recording in the imported dataset, surfaced by title rather than a hard-coded recording ID. The Wendy’s dumpster-fire theme is a user-supplied fan joke; the vibe selector changes decorative art and copy, not analytics or recognition evidence. It does not assert a real fire or restaurant affiliation. The dumpster and rat are original inline SVG artwork.
+
+## Catalog and recording details
+
+Schema 2 loads a compact `public/data/playlists.json` catalog first. Track
+recording references are recording-array indices; recording track entries are
+`[track-array index, detection count]` pairs. The browser expands these once
+and builds lookup maps and search text. Search waits 150 ms after typing.
+
+Each recording points to a content-hashed JSON file under `data/recordings/`.
+It contains the full detection times and is fetched only when that recording
+opens. Successful detail responses are cached for the visit. Keep older detail
+files when publishing so open browser sessions can still load their snapshot.
+
+Track and recording dialogs use `#track=ID` and `#recording=ID` links, support
+Back/Forward and direct entry, and offer Copy link. Track pages list recording
+appearances; open a recording for its detection times.
+
+The importer compares IDs and sample counts with the previous public catalog
+before replacing it. “New since last update” filters tracks newly present in
+the catalog and recordings newly added or with additional samples. It does not
+mean new releases or recent performances. The initial import has no comparison;
+`build_data.py --previous PATH` can supply an explicit prior snapshot during a
+migration. This release compares the November 28 Pi snapshot against the prior
+October 6 published snapshot. Raw snapshots remain private.

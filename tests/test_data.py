@@ -57,5 +57,34 @@ class PublicDataTests(unittest.TestCase):
         self.assertNotEqual(module.song_key('Artist','Song (Part Two)'),module.song_key('Artist','Song'))
         self.assertNotEqual(module.song_key('Other','Song'),module.song_key('Artist','Song'))
 
+
+class SplitSnapshotTests(unittest.TestCase):
+    state = PublicDataTests.state
+    write = PublicDataTests.write
+    def test_lazy_details_and_changes_survive_subsequent_refresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); output = root / 'public/data/playlists.json'
+            self.write(root / 'source', 'one', 'checkpoint.json', self.state(count=2))
+            first = module.build(root / 'source', output, 'Test')
+            self.assertIsNone(first['changes']['previousAt'])
+            self.assertEqual(first['changes']['tracks'], [])
+            r = first['recordings'][0]
+            self.assertEqual(r['tracks'], [[0, 2]])
+            detail = json.loads((output.parent / r['detail']).read_text())
+            self.assertEqual(detail['tracks'][0]['times'], [0, 45])
+            self.assertNotIn('times', json.dumps(first))
+            old_detail = r['detail']
+            self.write(root / 'source', 'one', 'checkpoint.json', self.state(count=3))
+            other = self.state(path='/mnt/private/other.mp4')
+            other['results']['0'][0]['title'] = 'New song'
+            self.write(root / 'source', 'two', 'checkpoint.json', other)
+            second = module.build(root / 'source', output, 'Test')
+            self.assertEqual(len(second['changes']['tracks']), 1)
+            self.assertEqual(len(second['changes']['recordings']), 1)
+            self.assertEqual(second['changes']['updatedRecordings'], [r['id']])
+            self.assertTrue((output.parent / old_detail).exists())
+            for track in second['tracks']:
+                self.assertTrue(all(0 <= i < len(second['recordings']) for i in track['recordings']))
+
 if __name__ == '__main__':
     unittest.main()
